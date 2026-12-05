@@ -1,0 +1,199 @@
+/* The v6 write door. The ONLY place v6 sends a write.
+     WRITES   a fixed list: name -> { worker, method, path }. A name not on it is refused before any network.
+              tests/readonly.mjs holds its own copy of this list, so adding a write means editing that test too
+              (a reviewer sees it). Every write goes straight to an old worker (ah or profit), never the engine.
+     write(name, body)   JSON body, the session token, the worker's answer back. 401 fires lx:unauthorized.
+              A non 2xx answer throws ApiError(server words, status, answer). After a success the read cache is
+              reset, so the next read is new (not for calls.state and calls.parse).
+     setWriter(fn)       tests and sample pages: swap the door for fn(name, body, spec). In sample mode with no
+              writer set, every write answers { ok: true, sample: true } and sends nothing.
+   Two holds before any request (2026-12-01 audit): while the owner sees v6 as a client (config.js preview) nothing is
+   sent at all, since the token is the client's; a view only teammate (session.js viewOnly) sends only its own prefs,
+   bell and sign in, the same list the worker allows it (account-health VIEWER_MAY).
+   No other export on purpose: there is no generic post(path). */
+
+import { workers, token, preview, seeAsMarked } from './config.js';
+import { ApiError, isSample, resetCache } from './data.js';
+import { session, viewOnly } from './session.js';
+
+const W = (worker, method, path) => Object.freeze({ worker, method, path });
+export const WRITES = Object.freeze({
+  'calls.state': W('ah', 'PUT', '/api/calls/state'),
+  'calls.parse': W('ah', 'POST', '/api/calls/parse'),
+  /* sign in (pages/signin): public routes, no session yet */
+  'auth.google': W('ah', 'POST', '/api/google-login'),
+  'auth.link': W('ah', 'POST', '/api/clients/login-link'),
+  'auth.redeem': W('ah', 'POST', '/api/clients/signin'),
+  'auth.code': W('ah', 'POST', '/api/clients/code'),
+  'auth.verify': W('ah', 'POST', '/api/clients/code/verify'),
+  'calls.finish': W('ah', 'POST', '/api/calls/finish'),
+  'calls.reopen': W('ah', 'POST', '/api/calls/reopen'),
+  'actions.done': W('ah', 'POST', '/api/actions/done'),
+  'meta.check':     W('ah', 'POST', '/api/meta/write'),          // dry run only; body always carries dry: true
+  'meta.write':     W('ah', 'POST', '/api/meta/write'),
+  'meta.undo':      W('ah', 'POST', '/api/meta/undo'),
+  'buyer.decision': W('ah', 'POST', '/api/buyer-list/decision'),
+  'buyer.state':    W('ah', 'POST', '/api/buyer-list/state'),    // fallback when decision fails, as v5
+  'buyer.disagree': W('ah', 'POST', '/api/buyer-list/disagree'),
+  'buyer.decide':   W('ah', 'POST', '/api/buyer-list/decide'),
+  'prod.move': W('ah', 'POST', '/api/production/move'),
+  'prod.field': W('ah', 'POST', '/api/production/field'),
+  'prod.decide': W('ah', 'POST', '/api/production/decide'),
+  'prod.comment': W('ah', 'POST', '/api/production/comment'),
+  'prod.send': W('ah', 'POST', '/api/production/send'),
+  'prod.share': W('ah', 'POST', '/api/production/share'),
+  /* Production in the new look (board7.js): New card = the current app's pair, create the card (POST /api/production/brief
+     { act, text, owner, due } -> { id, num }) then save its brief and type (POST /api/production/save { id, brief }). */
+  'prod.create': W('ah', 'POST', '/api/production/brief'),
+  'prod.save': W('ah', 'POST', '/api/production/save'),
+  /* Production in the new look, 2026-12-02 (account-health prodwork.js): edit your own comment { comment_id, body };
+     delete one { comment_id, soft: true } (a placeholder stays while replies hang under it); Mentions opened (the
+     unread mark per person); and Update, a new version of an ad: the file itself as the body (RAW below), with
+     { id, kind: 'version', name, ad, log: '1' } in the address. */
+  'prod.commentedit': W('ah', 'POST', '/api/production/comment/edit'),
+  'prod.commentdelete': W('ah', 'POST', '/api/production/comment/delete'),
+  'prod.mentionsseen': W('ah', 'POST', '/api/production/mentions/seen'),
+  'prod.upload': W('ah', 'POST', '/api/production/upload'),
+  'launch.prep': W('ah', 'POST', '/api/launch/batch-prep'),
+  'launch.preview': W('ah', 'POST', '/api/launch/batch-preview'),
+  'launch.create': W('ah', 'POST', '/api/launch/batch-create'),
+  /* Creative > Library: save a reference ad (answer { item, already }) and change its note */
+  'inspo.save': W('profit', 'POST', '/api/inspo'),
+  'inspo.note': W('profit', 'PATCH', '/api/inspo'),
+  'report.generate': W('ah', 'POST', '/api/report-generate'),
+  'read.draft': W('ah', 'POST', '/api/report-read/draft'),
+  'read.save': W('ah', 'PUT', '/api/report-read'),
+  'me.delivery':  W('ah', 'PUT',  '/api/me/delivery'),
+  'me.prefs':     W('ah', 'PUT',  '/api/me/prefs'),
+  'notices.done': W('ah', 'POST', '/api/notices/done'),
+  'mywork.done':  W('ah', 'PUT',  '/api/mywork/done'),
+  'mywork.plan':  W('ah', 'POST', '/api/mywork/plan'),
+  'actions.add':  W('ah', 'POST', '/api/actions'),
+  /* Creators (P6): review a creator video in Trybe (approve pays the creator), and read Trybe again now */
+  'trybe.review': W('ah', 'POST', '/api/trybe/review'),
+  'trybe.sync': W('ah', 'POST', '/api/trybe/sync'),
+  'brand.save': W('ah', 'PUT', '/api/accounts/:id'),
+  'rules.save': W('profit', 'PUT', '/api/brand/rules'),
+  'expenses.save': W('profit', 'PUT', '/api/expenses'),
+  'store.source': W('profit', 'PUT', '/api/store-source'),
+  'attr.save': W('profit', 'PUT', '/api/attr-source'),
+  'read.approve': W('ah', 'POST', '/api/report-read/approve'),
+  'report.send': W('ah', 'POST', '/api/report-send'),
+  'meetings.pull': W('ah', 'POST', '/api/meetings/pull'),
+  'meetings.keep': W('ah', 'POST', '/api/meetings/keep'),
+  'report.skip': W('ah', 'POST', '/api/report-skip'),
+  'report.link': W('ah', 'POST', '/api/report-link'),
+  /* the report builder (2026-12-01): save a brand's report layout (a v6 report spec, team only; use: true makes it the
+     brand's layout), and pick or clear it (layout_id null = today's default order) */
+  'layout.save': W('profit', 'PUT', '/api/dashboard'),
+  'layout.use': W('profit', 'PUT', '/api/report-layout'),
+  'brief.send':     W('ah', 'POST', '/api/brief-send'),
+  'brief.skip':     W('ah', 'POST', '/api/brief-skip'),
+  'brief.post':     W('ah', 'PUT',  '/api/brief-client-post'),
+  /* Ask (pages/ask/panel.js): a question, and Apply or No thanks on a proposal card */
+  'ask.send':  W('ah', 'POST', '/api/ask'),
+  'ask.apply': W('ah', 'POST', '/api/ask/apply'),
+  'notes.send': W('ah', 'POST', '/api/notes'),
+  'notes.status': W('ah', 'PUT', '/api/notes/status'),
+  /* Tracking > Tags (2026-12-01, account-health adtags.js): a check is always dry: true; apply is the owner's, after a
+     check of the same ads; google.suffix is POST /api/google/write kind url_suffix (refused until the owner turns it on) */
+  'adtags.check': W('ah', 'POST', '/api/adtags/apply'),
+  'adtags.apply': W('ah', 'POST', '/api/adtags/apply'),
+  'google.suffix': W('ah', 'POST', '/api/google/write'),
+  /* Ads > Google in the new look (v7 tables): a campaign's switch and daily budget, the same route and bodies as v5
+     (google.js adsCampaignWrite: pause, resume, budget). google.check always carries dry: true; Google keeps its own
+     change history, and undo is the same write back to the before value. */
+  'google.check': W('ah', 'POST', '/api/google/write'),
+  'google.write': W('ah', 'POST', '/api/google/write'),
+  /* Tracking > Pixel (own tracking PR 3, profit shoppixel.js): the owner turns visit tracking on or off for one brand's
+     store, { act, on }. The worker refuses anyone else (403) and a store without the two pixel scopes (needs_scopes). */
+  'pixel.set': W('profit', 'POST', '/api/shopify/pixel'),
+  /* See as client (2026-12-01 audit, ISO-6): the owner asks for one client login's session, { email } -> { token, exp,
+     name, brands }; this tab then reads as that client (config.js preview). The worker refuses anyone but the owner. */
+  'clients.preview': W('ah', 'POST', '/api/clients/preview'),
+});
+
+/* Writes whose body is a file, not JSON: body = { file: Blob, query: { ... } }. The query rides in the address (the
+   upload route reads it there), the file is sent as it is with its own type. A body with no file is refused here. */
+const RAW = Object.freeze(new Set(['prod.upload']));
+
+/* What a view only teammate may still send (account-health worker.js VIEWER_MAY, by name). */
+const VIEWER_NAMES = new Set(['me.prefs', 'me.delivery', 'notices.done', 'auth.google', 'auth.link', 'auth.redeem', 'auth.code', 'auth.verify']);
+const PREVIEW_HOLD = 'See as client only looks. Go back to your own view to change things.';
+const VIEWER_HOLD = 'Your account has view-only access, so this cannot be changed. Ask an admin on your team.';
+
+let WRITER = null;
+/* writes that change no number any read shows: the call's own boxes (read fresh, never from a saved copy) and the
+   task parse (writes nothing). Every other write empties the read cache. */
+const KEEP_CACHE = new Set(['calls.state', 'calls.parse', 'meta.check', 'google.check', 'notes.send', 'ask.send', 'adtags.check']);
+const after = name => { if (!KEEP_CACHE.has(name)) resetCache(); };
+/** Tests and sample pages: fn(name, body, spec) -> answer. null puts the real door back. */
+export function setWriter(fn) { WRITER = typeof fn === 'function' ? fn : null; }
+
+/* WRITES-4: the sign in writes are public routes. They go with no Authorization header: a client who still holds a
+   session would otherwise be judged by the client allowlist, which has no row for them (403). */
+const PUBLIC = Object.freeze(new Set(['auth.google', 'auth.link', 'auth.redeem', 'auth.code', 'auth.verify']));
+const hasWin = typeof window !== 'undefined';
+const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+
+/* A path with ':id' takes the brand from the body (body.id, else body.act), checked before any request. Paths with no
+   ':id' are sent as listed. WRITES-10: the id rides in the path only; it is taken out of the sent body (the worker
+   checks the path's brand, and a client's brand fields have no `id`). */
+function pathOf(spec, body) {
+  if (!spec.path.includes(':id')) return spec.path;
+  const id = String((body && (body.id || body.act)) || '');
+  if (!/^[\w-]{3,80}$/.test(id)) throw new ApiError('Pick a brand first', 0);
+  return spec.path.replace(':id', encodeURIComponent(id));
+}
+
+/** Send one named write. -> the worker's JSON answer. */
+export async function write(name, body = {}) {
+  const spec = own(WRITES, name) ? WRITES[name] : null;
+  if (!spec) throw new ApiError('Not in v6 yet', 0);
+  /* a live preview, an ended one, or only the flag left: held all the same (never the owner's token by accident) */
+  if (preview() || seeAsMarked()) throw new ApiError(PREVIEW_HOLD, 403);
+  if (viewOnly(session()) && !VIEWER_NAMES.has(name)) throw new ApiError(VIEWER_HOLD, 403);
+  if (WRITER) {
+    const j = await WRITER(name, body, spec);
+    after(name);
+    return j;
+  }
+  if (isSample()) return { ok: true, sample: true };
+  if (RAW.has(name)) return sendRaw(name, spec, body);
+  const url = workers()[spec.worker] + pathOf(spec, body);
+  let sent = body == null ? {} : body;
+  if (spec.path.includes(':id') && sent && typeof sent === 'object' && own(sent, 'id')) { const { id, ...rest } = sent; sent = rest; }
+  const res = await fetch(url, {
+    method: spec.method,
+    headers: PUBLIC.has(name) ? { 'Content-Type': 'application/json' } : { Authorization: 'Bearer ' + token(), 'Content-Type': 'application/json' },
+    body: JSON.stringify(sent),
+  });
+  const j = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    if (res.status === 401 && hasWin) window.dispatchEvent(new CustomEvent('lx:unauthorized'));
+    throw new ApiError((j && j.error) || 'HTTP ' + res.status, res.status, j);
+  }
+  after(name);
+  return j;
+}
+
+/* A file write (RAW): the same door, holds and answers as write(), the file as the body. */
+async function sendRaw(name, spec, body) {
+  const file = body && body.file;
+  if (!file || typeof file !== 'object' || typeof file.size !== 'number') throw new ApiError('Pick a file first', 0);
+  const q = new URLSearchParams();
+  for (const [k, v] of Object.entries((body && body.query) || {})) if (v != null && v !== '') q.set(k, String(v));
+  const url = workers()[spec.worker] + spec.path + (String(q) ? '?' + q : '');
+  const res = await fetch(url, {
+    method: spec.method,
+    headers: { Authorization: 'Bearer ' + token(), 'Content-Type': file.type || 'application/octet-stream' },
+    body: file,
+  });
+  const j = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    if (res.status === 401 && hasWin) window.dispatchEvent(new CustomEvent('lx:unauthorized'));
+    throw new ApiError((j && j.error) || 'HTTP ' + res.status, res.status, j);
+  }
+  after(name);
+  return j;
+}

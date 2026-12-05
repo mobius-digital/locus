@@ -1,0 +1,245 @@
+/* Boot: read the session, fill session.js, mount the shell, start the router.
+   No token and not sample mode: v6's own sign in page (pages/signin). ?signin=<token> (an emailed link) signs
+   straight in; ?invite=<token> opens the sign in page with whose invite it is.
+   v6 is a PREVIEW: in real mode only the team and the owner open it. Anyone else (a client, any other role) is sent
+   on to v5 with the same params and hash before the session is set; the keys are shared, so v5 opens signed in.
+   Do not let a client past that line before phase 5.
+   Sample mode (?sample=1, &as=team, &as=client): fixtures only, no network call at all. ?sample=1&invite=1 draws the
+   invite page and ?sample=1&signin=demo the plain sign in page; nothing is sent from either. */
+
+import { APP_NAME, SAMPLE, SAMPLE_ROLE, QS, LS, LS6, token, preview, previewEnded, latchPreviewEnded } from './config.js';
+import { read, fixture, setUser, wipeSaved, resetCache, purgeSaved } from './data.js';
+import { setSession, session, onSession } from './session.js';
+import { menuFor, checkPeak, setFeatures } from './menu.js';
+import * as router from './router.js';
+import { backAddress, clientForward, gateFor, showsRanOut, redeemLink, readInvite, readMeOnce, authCheck, keysWatcher, SAMPLE_INVITE } from './pages/signin/model.js';
+
+const app = document.getElementById('app');
+const hideLoader = () => { const l = document.getElementById('lx-load'); if (l) l.remove(); };
+const get = k => { try { return localStorage.getItem(k); } catch { return null; } };
+/* who is signed in, read fresh (a kept copy must never stand in for a sign in that ran out) */
+const readMe = () => read('/api/me', { worker: 'ah', fresh: true });
+let started = false;   // the shell and router are up (the app has drawn)
+let builtOn = null;    // the token the session on screen was built on
+let keysDirty = false; // the keys changed while boot ran (before started)
+document.title = APP_NAME;
+
+/** A centered note with one link: a failed boot or an invite that could not be read. */
+function note(title, text, link) {
+  hideLoader();
+  const box = document.createElement('div');
+  box.className = 'gate';
+  const card = document.createElement('div');
+  card.className = 'gate-card';
+  const h = document.createElement('h1'); h.textContent = title;
+  const p = document.createElement('p'); p.textContent = text;
+  card.append(h, p);
+  if (link) { const a = document.createElement('a'); a.className = 'btn primary'; a.href = link.href; a.textContent = link.label; card.append(a); }
+  box.append(card);
+  app.replaceChildren(box);
+}
+
+const RAN_OUT = 'Your sign in ran out. Sign in again to carry on.';
+/* signinUp: the sign in page is up, or a sign in is under way; a 401 then does not open the "ran out" page. */
+let signinUp = false, signinShown = false;
+async function showSignin(message, more) {
+  if (signinShown) return;
+  signinShown = signinUp = true;
+  try {
+    const page = (await import('./pages/signin/index.js')).default;
+    document.title = 'Sign in | ' + APP_NAME;
+    hideLoader();
+    page.render(app, { message, sample: SAMPLE, ...(more || {}), onDone: () => { history.replaceState(null, '', backAddress()); location.reload(); } });
+  } catch (e) {
+    /* the page did not load or draw: let a later try show it, and say so now */
+    signinShown = signinUp = false;
+    note('Could not open the sign in page', (e && e.message) || 'Check the connection and try again.', { href: location.href, label: 'Try again' });
+  }
+}
+
+/* A link in the address. True when it took over the screen. */
+async function fromLink() {
+  const once = QS.get('signin'), invite = QS.get('invite');
+  if (SAMPLE && invite) { await showSignin('', { invite: SAMPLE_INVITE }); return true; }
+  if (SAMPLE && once) { await showSignin(''); return true; }
+  if (SAMPLE || (!once && !invite)) return false;
+  if (once) {
+    signinUp = true;
+    history.replaceState(null, '', backAddress());     // the token leaves the address bar before anything else
+    try { await redeemLink(once); } catch (e) { await showSignin(e.message); return true; }
+    location.reload();
+    return true;
+  }
+  const inv = await readInvite(invite);
+  if (inv.ok) { await showSignin('', { invite: inv }); return true; }
+  /* could not ask: the invite may be fine, keep it in the address and offer a retry */
+  if (inv.retry) { note('Could not open your invite', inv.error + ' Your invite link still works.', { href: location.href, label: 'Try again' }); return true; }
+  history.replaceState(null, '', backAddress());     // the worker said this invite is dead: drop it
+  if (!token()) { await showSignin(inv.error); return true; }
+  return false;
+}
+
+/* See as client ran out (config.js previewEnded): both keys go, the owner's view opens and says so once. At boot the
+   keys are cleared in place; in an open tab (a request, or the timer at the preview's end) the tab reloads. */
+/* -> the ended login's email; its saved copies are dropped here and again after the reload (the mark keeps the email) */
+const clearSeeAs = () => {
+  let was = '';
+  try { was = String((JSON.parse(sessionStorage.getItem(LS6.preview) || 'null') || {}).email || ''); } catch {}
+  try { sessionStorage.removeItem(LS6.preview); sessionStorage.removeItem(LS6.asClient); sessionStorage.setItem(LS6.previewEnded, was || '1'); } catch {}
+  return was;
+};
+let seeAsEnding = false;
+window.addEventListener('lx:preview-ended', () => {
+  if (seeAsEnding || SAMPLE) return;
+  seeAsEnding = true;
+  latchPreviewEnded();   // first: this page sends and keeps nothing more under the client bar
+  const was = clearSeeAs();
+  const go = () => location.reload();
+  setTimeout(go, 1500);
+  purgeSaved(was).then(go, go);
+});
+
+async function boot() {
+  if (!SAMPLE && previewEnded()) await purgeSaved(clearSeeAs()).catch(() => {});
+  if (await fromLink()) return;
+  let me, brands, settings = {};
+  if (SAMPLE) {
+    const [m, b, s] = await Promise.all([fixture('me'), fixture('brands'), fixture('settings')]);
+    me = { ...m, role: SAMPLE_ROLE };
+    if (SAMPLE_ROLE === 'client') me.client = { name: me.name, brands: [{ id: b.brands[0].id, name: b.brands[0].name }] };
+    brands = SAMPLE_ROLE === 'client' ? b.brands.slice(0, 1) : b.brands;
+    settings = s;
+  } else {
+    if (!token()) return showSignin();
+    /* See as client (seeas.js): this tab reads as the chosen client login, so its saved copies are that login's */
+    setUser((preview() || {}).email || get(LS.email) || 't:' + token().slice(-16));
+    /* a client is known before /api/me answers: say so at once */
+    if (get(LS.role) === 'client') return gate();
+    /* read fresh: a kept copy of /api/me must never let the shell draw over a sign in that ran out. While it is
+       read, a 401 is this code's to answer (signinUp), not the listener's. */
+    signinUp = true;
+    try {
+      /* an older own key next to a good shared session: readMeOnce drops the own key and asks once more on the
+         shared one, in place (no reload, no blank) */
+      me = await readMeOnce(readMe);
+    } catch (e) {
+      signinUp = false;
+      /* a client preview the server no longer takes: drop it and boot again on the owner's own session, in place */
+      if (e && e.status === 401 && preview()) { await purgeSaved(clearSeeAs()).catch(() => {}); if (!preview()) return boot(); }
+      if (e && e.status === 401) return showSignin(RAN_OUT);
+      return note(`Could not reach ${APP_NAME}`, (e && e.message) || 'Check the connection and try again.', { href: location.href, label: 'Try again' });
+    }
+    signinUp = false;
+    builtOn = token();
+    if (signinShown) return;
+    /* the owner's See as client is a client login on purpose: it stays here (seeas.js), every other client goes on */
+    if (preview() && me && me.role === 'client') { /* seen as a client by the owner, in this tab */ } else if (gateFor(me) !== 'in') return gate();
+    const [b, s] = await Promise.all([read('/api/brands', { worker: 'ah' }).catch(() => ({ brands: [] })), read('/api/settings', { worker: 'ah' }).catch(() => ({}))]);
+    brands = (b.brands || []).filter(x => !x.status || x.status === 'active');
+    settings = s || {};
+  }
+  let asClient = false;
+  const pv = SAMPLE ? null : preview();
+  /* real mode: the client view is a live preview and nothing else (a flag left alone is cleared at boot above) */
+  if (SAMPLE) { try { asClient = sessionStorage.getItem(LS6.asClient) === '1'; } catch {} } else asClient = !!pv;
+  setSession({ me, brands, asClient, preview: pv ? { email: pv.email, name: pv.name || ((me && me.client) || {}).name || '' } : null, counts: (me && me.counts) || {}, features: settings.features || {} });
+  setFeatures(settings.features || {});
+
+  /* the look (v6 or v7) for this person, before the shell draws (look.js) */
+  try { (await import('./look.js')).applyLook(); } catch {}
+  let shell = null;
+  try { shell = await import('./shell.js'); } catch (e) { console.warn('The shell did not load; the plain frame draws instead.', e && e.message); }
+  /* a 401 on any read since /api/me put the sign in page up: never draw the app over it */
+  if (signinShown) return;
+  hideLoader();
+  if (shell) {
+    shell.mount(app, { session: session(), menuFor, onNavigate: () => {}, onSignOut: signOut });
+    onSession(s => shell.update(s));
+  }
+  /* Sale day pins on top only on the brand's peak days: read the sale when the brand on screen changes */
+  let peakFor = null;
+  const peak = s => {
+    const b = s.brand;
+    if (!b || b.id === peakFor) return;
+    peakFor = b.id;
+    checkPeak(b).then(changed => { if (changed) { if (shell) shell.update(session()); router.refreshMenu(); } }).catch(() => {});
+  };
+  onSession(peak);
+  router.start(shell);
+  started = true;
+  /* the keys changed in another tab while boot ran: act on it now */
+  if (!SAMPLE && (keysDirty || token() !== builtOn)) { keysDirty = false; keysChanged().catch(() => {}); }
+  /* the preview's own end: open the owner's view then, even when nobody presses anything */
+  if (pv && pv.exp) setTimeout(() => { if (previewEnded()) window.dispatchEvent(new CustomEvent('lx:preview-ended')); }, Math.min(2147483000, Math.max(0, pv.exp - 60e3 - Date.now()) + 1000));
+  let endedSay = false;
+  let endedWho = '';
+  try { endedWho = sessionStorage.getItem(LS6.previewEnded) || ''; endedSay = !!endedWho; sessionStorage.removeItem(LS6.previewEnded); } catch {}
+  /* anything the ended page kept under the client login before its reload landed goes too */
+  if (endedWho && endedWho !== '1') purgeSaved(endedWho).catch(() => {});
+  if (endedSay) import('./kit/overlay.js').then(O => O.toast('See as client ended. This is your own view again.')).catch(() => {});
+  /* Send a note, on every page for every login (pages/notes/sheet.js) */
+  import('./pages/notes/sheet.js').then(m => m.mountNoteButton()).catch(e => console.warn('The note button did not load.', e && e.message));
+  /* the shared metric panel: click any number on any page, or open ?panel=<key> from a link */
+  import('./pages/metric/index.js').catch(e => console.warn('The metric panel did not load.', e && e.message));
+  import('./pages/ask/panel.js').then(m => m.mountAsk()).catch(e => console.warn('The Ask panel did not load.', e && e.message));
+}
+
+/** Anyone but the team and the owner, in real mode: on to v5, same params and hash, no token. The gate stays closed. */
+function gate() {
+  hideLoader();
+  location.replace(clientForward());
+}
+
+async function signOut() {
+  try { (await import('./pages/ask/panel.js')).dropThreads(); } catch {}
+  await wipeSaved();
+  try { [LS.tok, LS.shared, LS.sharedExp, LS.email, LS.role].forEach(k => localStorage.removeItem(k)); sessionStorage.removeItem(LS6.asClient); sessionStorage.removeItem(LS6.preview); } catch {}
+  location.href = './';                                // v6's own sign in page
+}
+
+/* A 401 on one data read is not "signed out": that read shows its own inline error, and the session itself is asked.
+   Only a 401 on /api/me puts the sign in page up (every 401 that lands meanwhile shares the one check). */
+const checkAuth = authCheck({ readMe, onSignedOut: () => { if (!signinShown) { app.replaceChildren(); showSignin(RAN_OUT); } } });
+window.addEventListener('lx:unauthorized', () => { if (!SAMPLE && showsRanOut({ signinUp })) checkAuth(); });
+/* a 401 while the owner sees as a client (live by this device's clock: skew, a rotated key, the login removed): the
+   client session ended, so it ends the same way as a run out one, latch first, then clear, purge, reload
+   (showsRanOut is false during a preview, so the check above leaves it to this) */
+window.addEventListener('lx:unauthorized', () => { if (!SAMPLE && preview()) window.dispatchEvent(new CustomEvent('lx:preview-ended')); });
+
+/* The session keys changed in another tab (a refreshed key, a sign out, another person): swap in place, no reload. */
+let keysTimer = null;
+window.addEventListener('storage', e => {
+  /* a client preview tab keeps its own session (sessionStorage): the owner's keys moving elsewhere do not touch it */
+  if (SAMPLE || preview() || !(e.key === LS.tok || e.key === LS.shared || e.key === null)) return;
+  clearTimeout(keysTimer);
+  keysTimer = setTimeout(() => keysChanged().catch(() => {}), 300);   // a sign in writes several keys at once
+});
+const watchKeys = keysWatcher({
+  token, readMe, hadEmail: () => (session().me || {}).email, builtOn: () => builtOn, setBuiltOn: t => { builtOn = t; },
+  readBrands: async () => { const b = await read('/api/brands', { worker: 'ah', fresh: true }); return (b.brands || []).filter(x => !x.status || x.status === 'active'); },
+  readSettings: () => read('/api/settings', { worker: 'ah', fresh: true }),
+  /* nothing of the person before may stay: the read cache, the Ask threads in memory, any open sheet or panel */
+  forget: me => {
+    resetCache();
+    setUser(me.email || get(LS.email) || 't:' + token().slice(-16));   // the reads after this are the new person's
+    import('./kit.js').then(K => { try { K.closeSheet(); } catch {} try { K.closePanel(); } catch {} }).catch(() => {});
+    import('./pages/ask/panel.js').then(m => m.forgetThreads()).catch(() => {});
+  },
+  onSignin: () => { if (!signinShown) { app.replaceChildren(); showSignin(RAN_OUT); } },
+  onGate: () => gate(),
+  onReload: () => location.reload(),
+  onSame: me => setUser(me.email || get(LS.email) || 't:' + token().slice(-16)),
+  onSwap: ({ me, brands, settings }) => {
+    setSession({ me, brands, brand: null, counts: me.counts || {}, features: settings.features || {} });
+    setFeatures(settings.features || {});
+    /* the address made valid for the new person, the page drawn again for them */
+    router.go(router.currentRoute() || {}, { replace: true });
+  },
+});
+async function keysChanged() {
+  /* the sign in page from boot (nothing drawn yet): a sign in made in the other tab opens the app here */
+  if (!started) { if (signinShown && token()) location.reload(); else keysDirty = true; return; }
+  return watchKeys();
+}
+
+boot().catch(e => note(`Could not open ${APP_NAME}`, (e && e.message) || 'Something went wrong while starting.', { href: location.href, label: 'Try again' }));

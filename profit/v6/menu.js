@@ -1,0 +1,187 @@
+/* The v6 menu, by AREA (like Triple Whale, Shopify, Northbeam). Data first: every line opens numbers; suggestions,
+   approvals and changes never lead. Pages that are not built yet open the shared empty state with the line's
+   `text` (what the page will show).
+
+   Brand menu (the SAME for owner, team and client; a client keeps the attribution picker):
+     (Sale day)   pins on top only on the brand's sale peak days (a sale of 10 days or fewer that is on today)
+     Home | Ads (Meta, Google, TikTok, Amazon) | Creative | Store | Customers | Plan | Reports | Changes
+   Agency extras (team and owner only): All brands, Meetings, Team, Money, Clients, Approvals, Notes, Tracking. They open the agency view.
+   Approvals and notices also live in the bell and My day (top bar), never as a brand menu line.
+   The word on screen is "Suggestions", never the engine's word.
+
+   who: 'all' (everyone), 'team' (team and owner), 'owner'. view: 'agency' on the agency lines.
+   menuFor(view, role, { brand, now }) -> [{ group, lines: [{ id, label, icon, logo, tabs: [{ id, label, logo }], count, text, view }] }] */
+
+import { localDate } from './window.js';
+import { saleOn } from './goals.js';
+import { LS6 } from './config.js';
+import { isV7 } from './look.js';
+
+const t = (id, label, logo) => ({ id, label, logo: logo || null });
+const L = (id, label, icon, who, text, tabs = [t('index', label)], extra = {}) => ({ id, label, icon, who, text, tabs, ...extra });
+
+/* The ad platforms Ads has a tab for. A brand shows the ones it has connected (all four when it is not known). */
+export const AD_PLATFORMS = [t('meta', 'Meta', 'meta'), t('google', 'Google', 'google'), t('tiktok', 'TikTok', 'tiktok'), t('amazon', 'Amazon', 'amazon')];
+
+const SALE_DAY = L('sale-day', 'Sale day', 'flame', 'all', 'Today against the sale plan by the hour: store MER for the last 6 hours, today and the sale so far, the day goals and every channel.');
+
+/* brand view: one group of areas */
+const AREAS = [
+  L('home', 'Home', 'home', 'all', 'The summary: store, blended, every ad platform and email, tiles you can move, add and resize, and hourly sales and MER for any day.'),
+  L('ads', 'Ads', 'chart', 'all', 'Campaigns to ad sets to ads with saved columns, the attribution picker and the orders behind every result.', AD_PLATFORMS),
+  L('creative', 'Creative', 'image', 'all', 'The ads themselves: what works by format, angle and what is on screen, the production board and the library.',
+    [t('what-works', 'What works'), t('production', 'Production'), t('library', 'Library')]),
+  L('store', 'Store', 'store', 'all', 'Store sales, orders, AOV and new customers, products and the website funnel.',
+    [t('sales', 'Sales'), t('products', 'Products'), t('website', 'Website')]),
+  L('customers', 'Customers', 'users', 'all', 'Customer value over time and which channels the same buyers touched.',
+    [t('value', 'Value'), t('overlap', 'Channel overlap')]),
+  L('plan', 'Plan', 'target', 'all', 'The month against its goal and pace, profit after costs, and the calendar of sales, launches and sends.',
+    [t('pace', 'Pace'), t('profit', 'Profit'), t('calendar', 'Calendar')]),
+  L('reports', 'Reports', 'report', 'all', 'Weekly and monthly reports: sales, spend and MER against goal, a row per platform, best ads, what we changed and what happened.',
+    [t('weekly', 'Weekly'), t('monthly', 'Monthly'), t('recaps', 'Sale recaps')]),
+  L('changes', 'Changes', 'undo', 'all', 'Every change on the brand, who made it, why, and what happened after, each with Undo.'),
+];
+const EMAIL = L('email', 'Email and SMS', 'mail', 'all', 'What email and texts bring in: sales and their share of store sales, campaigns against flows, every send, every flow and the list.', [t('overview', 'Overview'), t('campaigns', 'Campaigns'), t('flows', 'Flows')]);
+AREAS.splice(AREAS.findIndex(l => l.id === 'store') + 1, 0, EMAIL);
+/* agency extras, the team and the owner only */
+const AGENCY = [
+  L('all-brands', 'All brands', 'grid', 'team', 'Today for every brand side by side: store sales, ad spend and MER against goal.', [t('index', 'All brands')], { view: 'agency' }),
+  L('meetings', 'Meetings', 'calendar', 'team', 'The Monday team meeting brand by brand, and a client meeting for one brand: the weekly report as it will be sent, what we changed, what is being made, and what the meeting decided.',
+    [t('team', 'Team meeting'), t('client', 'Client call'), t('past', 'Past meetings')], { view: 'agency' }),
+  L('team', 'Team', 'users', 'team', 'Who runs which brand and what is open with each person.', [t('index', 'Team')], { view: 'agency' }),
+  L('money', 'Money', 'wallet', 'owner', 'Retainers, fees and margin per client.', [t('index', 'Money')], { view: 'agency' }),
+  L('clients', 'Clients', 'board', 'team', 'Every client, their logins, asks and what is waiting to send.', [t('index', 'Clients')], { view: 'agency' }),
+  L('approvals', 'Approvals', 'check', 'team', 'Everything waiting for a yes across brands, one row each.', [t('index', 'Approvals')], { view: 'agency' }),
+  L('notes', 'Notes', 'edit', 'team', 'Every note sent from the app by the team and clients, by page, with its status. The 9pm fix run takes the new ones.', [t('index', 'Notes')], { view: 'agency' }),
+  L('tracking', 'Tracking', 'target', 'team', 'Our own tracking: is every live ad tagged so a sale can be tied to it, is our visit pixel on, how many web orders were tied to the clicks before them, and how our own numbers compare with Triple Whale.', [t('index', 'Tags'), t('pixel', 'Pixel'), t('coverage', 'Coverage'), t('compare', 'Side by side')], { view: 'agency' }),
+];
+/* the preview's own pages, the owner only */
+const PREVIEW = { group: 'Preview', lines: [
+  L('data', 'Data', 'grid', 'owner', 'Every metric as a plain table, with its source, window and as-of.'),
+  L('design', 'Design', 'sparkle', 'owner', 'The visual sheet.'),
+  L('gallery', 'Gallery', 'chart', 'owner', 'Every chart the app uses, by page.'),
+  L('kit', 'v7 parts', 'grid', 'owner', 'Every v7 shared part in light and Charcoal, on real numbers.'),
+] };
+/* lines that open by address (the top bar, the account menu) but sit in no menu group */
+const HIDDEN = [
+  L('my-day', 'My day', 'day', 'all', 'What needs you today: approvals, asks and notices, one count shared with the bell.'),
+  L('notifications', 'Notifications', 'bell', 'all', 'Needs you, Watching and Done today.'),
+  L('profile', 'Profile', 'users', 'all', 'Suggestions, theme, attribution and saved columns.'),
+  L('settings', 'Brand settings', 'gear', 'all', 'Goals, costs, connections, the store source and suggestion settings for the brand.'),
+  L('more', 'More', 'menu', 'all', 'Every page.'),
+];
+
+/* Mobius-only switches (agency features from GET /api/settings, set in app.js). A line with { feature } shows and
+   opens only when that flag is exactly true; v6 never writes a flag. */
+let FEATURES = {};
+export function setFeatures(f) { FEATURES = f && typeof f === 'object' ? f : {}; }
+const featOn = l => !l.feature || FEATURES[l.feature] === true;
+/* Creators: the team and owner only, behind the creatorProgram switch, after Creative */
+const CREATORS = L('creators', 'Creators', 'video', 'team', 'Creator videos waiting for a yes, the approved videos running as ads with their results, and where each creator sits on the ladder.',
+  [t('review', 'To review'), t('videos', 'Videos'), t('people', 'People')], { feature: 'creatorProgram' });
+AREAS.splice(AREAS.findIndex(l => l.id === 'creative') + 1, 0, CREATORS);
+
+const canSee = (who, role) => (who === 'owner' ? role === 'owner' : who === 'all' || role !== 'client');
+
+/* ---------- Sale day: peak days only ---------- */
+const PEAK = new Map();          // brandId -> { day, on }
+const PEAK_MAX_DAYS = 10;        // a longer event (Early Black Friday, Holiday) is not a peak
+const dayCount = (a, b) => Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 864e5) + 1;
+/** Is today a sale peak day for this brand? Sync, from the last checkPeak(). */
+export function peakOn(brand, now = Date.now()) {
+  if (!brand || !brand.id) return false;
+  const p = PEAK.get(brand.id);
+  return !!(p && p.on && p.day === localDate(brand.tz, now));
+}
+/** Read the brand's sale and remember whether today is a peak day. Resolves true when the answer changed. */
+export async function checkPeak(brand, now = Date.now()) {
+  if (!brand || !brand.id) return false;
+  const day = localDate(brand.tz, now);
+  const before = PEAK.get(brand.id);
+  let on = false;
+  try { const s = await saleOn(brand, day); on = !!(s && dayCount(s.start, s.end) <= PEAK_MAX_DAYS); } catch { on = false; }
+  PEAK.set(brand.id, { day, on });
+  return !before || before.on !== on || before.day !== day;
+}
+/** Tests and the design sheet set it by hand. */
+export function setPeak(brandId, on, day) { PEAK.set(brandId, { on: !!on, day }); }
+
+/* ---------- the menu ---------- */
+/* The new look only (look.js): "All channels" leads Ads, one table of every source (pages/ads/channels.js). The old look
+   keeps its four platform tabs, unchanged. */
+export const ALL_CHANNELS_TAB = t('channels', 'All channels');
+/* The new look only (2026-12-02): "Orders", each order with its click path (pages/ads/orders.js), beside All channels. */
+export const ORDERS_TAB = t('orders', 'Orders');
+const tabsFor = (line, brand) => {
+  if (line.id !== 'ads') return line.tabs;
+  const lead = isV7() ? [ALL_CHANNELS_TAB, ORDERS_TAB] : [];
+  if (!brand || !Array.isArray(brand.connections)) return [...lead, ...line.tabs];
+  const on = line.tabs.filter(x => brand.connections.includes(x.id));
+  return [...lead, ...(on.length ? on : line.tabs)];
+};
+/* The new look only (Cole, Dec 1: "One menu line 'Email / SMS'"): the line reads Email / SMS and gains the send
+   Calendar after Overview. The old look keeps "Email and SMS" and its three tabs, unchanged. */
+export const EMAIL_V7 = { label: 'Email / SMS', tabs: [t('overview', 'Overview'), t('calendar', 'Calendar'), t('campaigns', 'Campaigns'), t('flows', 'Flows')] };
+const shape = (l, brand) => (l.id === 'email' && isV7() ? { ...l, ...EMAIL_V7, count: null } : { ...l, tabs: tabsFor(l, brand), count: null });
+
+/** The menu for a view and a role. Everyone gets the same brand menu; the team and owner add the agency group. */
+export function menuFor(view, role, { brand, now } = {}) {
+  const agency = role !== 'client' ? [{ group: 'Agency', lines: AGENCY.filter(l => canSee(l.who, role)) }] : [];
+  const groups = view === 'agency' && role !== 'client'
+    ? [...agency]
+    : [{ group: null, lines: [...(peakOn(brand, now) ? [SALE_DAY] : []), ...AREAS] }, ...agency];
+  return [...groups, PREVIEW]
+    .map(g => ({ group: g.group, lines: g.lines.filter(l => canSee(l.who, role) && featOn(l)).map(l => shape(l, brand)) }))
+    .filter(g => g.lines.length);
+}
+/** The brand areas the rail and the phone tab bar show, for any view. In the agency view they stay, opening the
+    brand opened last (else the first brand), so a brand line like Customers never drops out of the menu.
+    -> { brand, lines } */
+export function areasFor(view, role, { brand, brands = [], last, now } = {}) {
+  const list = Array.isArray(brands) ? brands : [];
+  const b = brand || (last && list.find(x => x.slug === last || x.id === last)) || list[0] || null;
+  const g = menuFor('brand', role, { brand: b, now }).find(x => !x.group);
+  return { brand: b, lines: g ? g.lines : [] };
+}
+/** The last brand opened, kept under its own key (LS6.brand): the last route (LS6.last) holds an agency address
+    once an agency page is open, so it cannot say which brand to go back to after a reload. */
+const storeOf = s => s || (typeof localStorage !== 'undefined' ? localStorage : null);
+export function rememberBrand(route, store) {
+  const s = storeOf(store);
+  if (!s || !route || route.top || route.view !== 'brand' || !route.brand || route.brand === 'all') return;
+  try { s.setItem(LS6.brand, route.brand); } catch {}
+}
+export function rememberedBrand(store) {
+  const s = storeOf(store);
+  try { return (s && s.getItem(LS6.brand)) || null; } catch { return null; }
+}
+/** The phone tab bar in the agency view: these four agency lines, then More. */
+export const PHONE_AGENCY_TABS = ['all-brands', 'approvals', 'meetings', 'team'];
+/** How the rail shows the agency lines. In a brand view: ONE link, "Agency", that opens All brands as a normal page
+    (never a popover over the page). In the agency view: every agency line as its own rail link, so the rail is the
+    agency menu. A client gets none. -> { mode: 'link', href, label } | { mode: 'lines', lines } | null */
+export function agencyRail(view, role, { brand, now } = {}) {
+  const g = menuFor(view, role, { brand, now }).find(x => x.group === 'Agency');
+  if (!g || !g.lines.length) return null;
+  if (view === 'agency') return { mode: 'lines', lines: g.lines };
+  return { mode: 'link', href: '#/agency/all/' + g.lines[0].id, label: 'Agency' };
+}
+/** A line by id, from any menu (the router uses it; who can open it is checked there). */
+export function lineOf(id, brand) {
+  for (const l of [SALE_DAY, ...AREAS, ...AGENCY, ...PREVIEW.lines, ...HIDDEN]) if (l.id === id) return shape(l, brand);
+  return null;
+}
+export const canOpen = (line, role) => !!line && canSee(line.who, role) && featOn(line);
+/** Lines that open by address even when they are not in the menu: the top bar and account menu lines, and Sale day
+    (a link to it still opens on a day it is not pinned, and shows the sale's last numbers). */
+export const HIDDEN_IDS = [...HIDDEN.map(l => l.id), SALE_DAY.id, 'changes'];
+/** The top routes, with no view or brand: #/design, #/data and #/gallery. */
+export const TOP = ['design', 'data', 'gallery', 'kit'];
+
+/* ---------- ad accounts ---------- */
+/** The ad accounts a brand has on a platform: brand.accounts[platform] = [{ id, name }]. The Ads head shows a
+    picker when there are 2 or more. */
+export function accountsFor(brand, platform) {
+  const a = brand && brand.accounts && brand.accounts[platform];
+  return Array.isArray(a) ? a.filter(x => x && x.id) : [];
+}
