@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy Policy — Mobius Digital</title>
+<meta name="description" content="How the Mobius Digital Shopify app handles store data.">
+<link rel="icon" href="../favicon.png" type="image/png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:ital,wght@0,400;0,500;0,600;0,700&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#F4F8FA; --surface:#FFFFFF;
+    --ink:#13202B; --ink-2:#3A4B58; --muted:#647684;
+    --line:#DFE7EC; --line-strong:#C4D2DB;
+    --brand-ink:#14608C; --brand-soft:#E7F3FA;
+    --radius:14px;
+    --sans:'Instrument Sans',system-ui,sans-serif;
+    --serif:'Instrument Serif',Georgia,serif;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:var(--sans);background:var(--bg);color:var(--ink);font-size:16px;line-height:1.7}
+  .wrap{max-width:760px;margin:0 auto;padding:56px 24px 96px}
+  h1{font-family:var(--serif);font-size:clamp(30px,5vw,42px);font-weight:400;line-height:1.15;margin-bottom:8px}
+  h1 em{font-style:italic;color:var(--brand-ink)}
+  h2{font-size:19px;margin:34px 0 10px;line-height:1.3}
+  h3{font-size:16px;margin:22px 0 6px}
+  p,li{color:var(--ink-2)}
+  p{margin-bottom:12px}
+  ul{margin:0 0 12px 20px}
+  li{margin-bottom:6px}
+  a{color:var(--brand-ink)}
+  .meta{color:var(--muted);font-size:14px;margin-bottom:28px}
+  .card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:20px 22px;margin:22px 0}
+  .card h2{margin-top:0}
+  .key{background:var(--brand-soft);border:1px solid #CDE6F5}
+  code{background:#EEF3F6;border:1px solid var(--line);border-radius:5px;padding:1px 5px;font-size:14px}
+  .back{display:inline-block;margin-bottom:24px;font-size:14px;text-decoration:none}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <a class="back" href="../">&larr; Mobius Tools</a>
+  <h1>Privacy <em>Policy</em></h1>
+  <p class="meta">Mobius Digital — Shopify application &middot; Last updated 1 December 2026</p>
+
+  <p>Mobius Digital is a reporting app built and operated by Mobius Digital LLC for the
+  ecommerce brands we work with. It reads data from a connected Shopify store so we can
+  report on that store's sales, costs, profit and customer economics, and so the brand's own
+  team can see those reports.</p>
+
+  <div class="card key">
+    <h2>The short version</h2>
+    <ul>
+      <li>We read orders, customers, products, fulfillment, payouts and Shopify's own analytics
+        from your store. We change nothing in your store unless you switch on the optional
+        product and discount updates inside the app.</li>
+      <li><b>We keep one record per order, without personal details.</b> It holds the order's
+        money, dates, status, sales channel, the anonymous Shopify customer number and how the
+        visit arrived (campaign tags and landing page). Names, emails, addresses and phone
+        numbers are never written to our database.</li>
+      <li><b>Visit tracking is off unless the store turns it on.</b> When it is on, the app counts
+        visits, carts and checkouts on the store under a random visitor id, only for shoppers who
+        allowed it in the store's cookie banner. No names, emails, IP addresses or full browser
+        details are stored.</li>
+      <li>We never sell, rent or share your data, and we do not use it to train models.</li>
+      <li>Uninstalling the app immediately stops all access. Your data is deleted within
+        30 days, or sooner on request.</li>
+    </ul>
+  </div>
+
+  <h2>Who we are</h2>
+  <p>Mobius Digital. Contact <a href="mailto:cole@go-mobius-digital.com">cole@go-mobius-digital.com</a>
+  for any question about this policy, or to request access to or deletion of your data.
+  For the stores we work with, Mobius Digital acts as a data processor and the store owner
+  remains the data controller.</p>
+
+  <h2>What the app accesses</h2>
+  <p>When you install the app you grant these read-only permissions:</p>
+  <ul>
+    <li><code>read_orders</code> and <code>read_all_orders</code>: orders, totals, dates,
+      discounts, returns, shipping and tax for the store's full history, so we can report
+      revenue, profit and year-over-year results.</li>
+    <li><code>read_customers</code>: order counts and first-order dates, so we can report
+      new versus returning customers and customer value over time.</li>
+    <li><code>read_products</code>, <code>read_inventory</code>, <code>read_locations</code>:
+      products, prices, stock and cost per item, by location, for margin and stock reporting.</li>
+    <li><code>read_reports</code> and <code>read_analytics</code>: Shopify's own sales,
+      session and cohort reports.</li>
+    <li><code>read_returns</code>: refund and return detail, so sales are shown net of returns.</li>
+    <li><code>read_discounts</code>, <code>read_price_rules</code>: which discount code drove a
+      sale and the rule behind it.</li>
+    <li><code>read_marketing_events</code>: the marketing activity Shopify credits with a visit or sale.</li>
+    <li><code>read_fulfillments</code>, <code>read_merchant_managed_fulfillment_orders</code>,
+      <code>read_assigned_fulfillment_orders</code>, <code>read_third_party_fulfillment_orders</code>:
+      shipped versus waiting orders, including orders shipped by a fulfillment partner.</li>
+    <li><code>read_shipping</code>: shipping rates and zones, to compare shipping charged with
+      shipping cost.</li>
+    <li><code>read_draft_orders</code>: draft and wholesale orders, so they are kept apart from web sales.</li>
+    <li><code>read_shopify_payments_payouts</code>, <code>read_shopify_payments_disputes</code>:
+      payment fees and chargebacks, for true profit.</li>
+    <li><code>read_publications</code>: which sales channel an order or product belongs to.</li>
+    <li><code>read_content</code>, <code>read_themes</code>: landing page names and when the
+      live theme changed, to explain changes in sales.</li>
+  </ul>
+  <p>Optional, and off unless the store owner turns them on inside the app:
+  <code>write_products</code> and <code>write_discounts</code>, used only when the brand's team
+  asks Locus to change a product's status or price, or to create or switch off a discount code.
+  <code>write_pixels</code> and <code>read_customer_events</code>, used only when the store owner
+  presses "Turn on visit tracking": they let the app switch on its own web pixel and receive the
+  visit and checkout events that pixel measures (see Visit tracking below).</p>
+  <p>Shopify's protected customer data rules also apply: the app may read a customer's name,
+  email, phone and address while it processes an order (for example to tell a new customer
+  from a returning one), but it does not store them.</p>
+
+  <h2>What we actually store</h2>
+  <p>This is the part most policies leave vague, so to be specific. We store:</p>
+  <ul>
+    <li>Your store's <code>myshopify.com</code> domain and the access token issued at install.</li>
+    <li><b>One record per order</b>, kept up to date by Shopify's order webhooks: order number,
+      dates, status, totals (subtotal, discounts, shipping, tax, refunds), currency, sales
+      channel, the numeric Shopify customer id, and the campaign tags, landing page and
+      referring site of the visit. Values that look like an email address or phone number are
+      dropped before saving.</li>
+    <li><b>Daily and monthly totals</b>: sales, orders, new and returning customers, ad spend
+      and similar figures.</li>
+  </ul>
+  <p>We do <b>not</b> store customer names, email addresses, postal addresses, phone numbers,
+  payment details or the raw order data Shopify sends.</p>
+
+  <h2>Visit tracking (only when the store turns it on)</h2>
+  <p>A store can turn on the app's own web pixel and a small theme embed. They measure which
+  ad, email or link brought a shopper, so each sale can be credited to what brought it. This
+  is what they record, and only for shoppers who allowed analytics in the store's cookie
+  banner (the pixel itself waits for marketing consent too, and ad click ids are kept only with
+  it). If a shopper says no, nothing is recorded for them.</p>
+  <ul>
+    <li>A random visitor id and session id, kept in first-party cookies on the store's own
+      website (for up to a year) and in the browser's storage, and the same ids on the cart so
+      an order can be matched to the visit. Shopify's own anonymous browser id is kept too.</li>
+    <li>The pages viewed, products viewed or added to the cart, and checkout steps, with time,
+      product and order numbers, amounts, the cart and checkout tokens and the numeric Shopify
+      customer id.</li>
+    <li>Where the visit came from: the page path and only the campaign tags and ad click ids
+      (for example <code>utm_source</code> or <code>gclid</code>). Every other part of the web
+      address is removed in the shopper's browser before anything is sent. The referring site is
+      kept as its address without any query.</li>
+    <li>The country (from the connection) and the kind of device (phone, tablet or desktop).</li>
+  </ul>
+  <p>We do <b>not</b> store the IP address, the full browser description (user agent), names,
+  email addresses or any other part of a web address. Email matching is switched off: if it
+  is ever switched on for a store, only a one-way scrambled code (hash) of the email is made in
+  the shopper's browser and scrambled again with our own secret key; the email itself is never
+  sent or stored.</p>
+
+  <h2>Where it is stored, and for how long</h2>
+  <p>Data is held in Cloudflare D1 (a managed SQL database) and processed by Cloudflare
+  Workers, encrypted at rest. Testing uses a separate database with fictional data, never
+  store data. Access is restricted to Mobius Digital staff who need it. Reporting
+  data is retained while the app is installed and for up to 30 days afterwards, then deleted.
+  Visit tracking records are kept in a separate Cloudflare database. Page view records are
+  deleted after 90 days; a raw copy of each day's visit records is kept in Cloudflare storage
+  for 30 days so reports can be rebuilt, then deleted automatically.</p>
+
+  <h2>Who else sees it</h2>
+  <p>Your data is visible to Mobius Digital staff working on your account, and to you. We use
+  a small number of infrastructure providers to operate the service — Cloudflare for hosting
+  and storage, Slack for delivering reports to the channel you nominate, and Anthropic for
+  generating the written commentary in daily reports. These providers process data on our
+  instructions only.</p>
+  <p>We do not sell or rent your data, do not share it with advertisers, and do not use it to
+  train machine-learning models.</p>
+
+  <h2>Your rights</h2>
+  <p>Depending on where you are, you may have the right to access, correct, export or delete
+  your data, and to object to or restrict how it is processed. Email
+  <a href="mailto:cole@go-mobius-digital.com">cole@go-mobius-digital.com</a> and we will
+  respond within 30 days.</p>
+  <p>Shopify also relays privacy requests to us automatically. We receive and act on Shopify's
+  <code>customers/data_request</code>, <code>customers/redact</code> and <code>shop/redact</code>
+  webhooks. On a customer data request we export every order record we hold for that customer
+  and send it to the store owner, with a note that any visit records held under their
+  customer number are available on request. On a
+  customer redaction we delete that customer's order records and, within a day, every visit
+  record linked to them (by customer number or by their orders); raw copies expire within 30
+  days. On a shop redaction, 48 hours after uninstall, we delete everything we hold for the
+  store, visit records and raw copies included.</p>
+
+  <h2>Uninstalling</h2>
+  <p>Uninstalling the app from your Shopify admin revokes the access token immediately and we
+  stop reading your store at once. Remaining data is deleted within 30 days, or
+  straight away if you email us.</p>
+
+  <h2>Security</h2>
+  <p>All traffic is encrypted in transit over HTTPS. Access tokens are held as server-side
+  secrets and are never exposed to a browser. Every webhook from Shopify is verified with an
+  HMAC signature and rejected if it does not match.</p>
+
+  <h2>Children</h2>
+  <p>The service is a business tool and is not directed at children. We do not knowingly
+  collect data from anyone under 16.</p>
+
+  <h2>Changes</h2>
+  <p>If this policy changes materially we will update the date at the top and notify connected
+  stores by email.</p>
+
+  <p class="meta" style="margin-top:34px">This policy describes how the application handles data.
+  It is not legal advice; store owners should satisfy themselves that it meets their own
+  obligations.</p>
+</div>
+</body>
+</html>
